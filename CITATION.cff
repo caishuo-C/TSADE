@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use TSADE, please cite the AAAI 2025 paper."
+title: "TSADE: research code for goal-oriented visual dialogue"
+authors:
+  - family-names: Cai
+    given-names: Shuo
+  - family-names: Han
+    given-names: Xinzhe
+  - family-names: Wang
+    given-names: Shuhui
+license: Apache-2.0
+repository-code: https://github.com/caishuo-C/TSADE
+preferred-citation:
+  type: article
+  title: "Divide-and-Conquer: Tree-structured Strategy with Answer Distribution Estimator for Goal-Oriented Visual Dialogue"
+  authors:
+    - family-names: Cai
+      given-names: Shuo
+    - family-names: Han
+      given-names: Xinzhe
+    - family-names: Wang
+      given-names: Shuhui
+  journal: "Proceedings of the AAAI Conference on Artificial Intelligence"
+  volume: 39
+  issue: 2
+  start: 1917
+  end: 1925
+  year: 2025
+  doi: 10.1609/aaai.v39i2.32187

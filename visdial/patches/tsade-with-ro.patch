@@ -1,0 +1,135 @@
+diff --git a/scripts/eval_abot.sh b/scripts/eval_abot.sh
+index a1f6cc5..3d57d1e 100644
+--- a/scripts/eval_abot.sh
++++ b/scripts/eval_abot.sh
+@@ -5,4 +5,4 @@ python -u $work_path/evaluate.py -useGPU -useNDCG \
+     -evalMode ABotRank \
+     -beamSize 5 \
+     -dataroot $work_path/data \
+-    -startFrom $abot_path \
+\ No newline at end of file
++    -startFrom $abot_path
+\ No newline at end of file
+diff --git a/scripts/eval_guesser.sh b/scripts/eval_guesser.sh
+index 2707573..7ddea35 100644
+--- a/scripts/eval_guesser.sh
++++ b/scripts/eval_guesser.sh
+@@ -5,4 +5,4 @@ python -u $work_path/evaluate.py -useGPU -useNDCG \
+     -evalMode GuesserRank \
+     -beamSize 5 \
+     -dataroot $work_path/data \
+-    -guesserFrom $guesser_path \
+\ No newline at end of file
++    -guesserFrom $guesser_path
+\ No newline at end of file
+diff --git a/scripts/train_qgen.sh b/scripts/train_qgen.sh
+index 79ea4d7..eca2498 100644
+--- a/scripts/train_qgen.sh
++++ b/scripts/train_qgen.sh
+@@ -16,4 +16,4 @@ python -u $work_path/train.py \
+     -startFrom $abot_path \
+     -trainMode sl-qbot \
+     -use_entity 1 \
+-    -qencoder entity_encoder \
+\ No newline at end of file
++    -qencoder entity_encoder
+diff --git a/scripts/train_rl.sh b/scripts/train_rl.sh
+index bd9970e..c43a581 100644
+--- a/scripts/train_rl.sh
++++ b/scripts/train_rl.sh
+@@ -18,4 +18,4 @@ python -u $work_path/train.py \
+     -startFrom $abot_path \
+     -qstartFrom $qbot_path \
+     -use_entity 1 \
+-    -qencoder entity_encoder \
+\ No newline at end of file
++    -qencoder entity_encoder
+\ No newline at end of file
+diff --git a/train.py b/train.py
+index 960577b..ba7a352 100644
+--- a/train.py
++++ b/train.py
+@@ -3,6 +3,7 @@ train Q-Bot with referee Q-Bot
+ add entity information
+ """
+ import os
++import math
+ import gc
+ import random
+ import pprint
+@@ -11,10 +12,12 @@ from time import gmtime, strftime
+ from timeit import default_timer as timer
+ 
+ import torch
++import numpy as np
+ import torch.nn as nn
+ import torch.optim as optim
+ from torch.autograd import Variable
+ import torch.nn.functional as F
++from sklearn.metrics.pairwise import pairwise_distances
+ 
+ import options
+ from dataloader import VisDialDataset
+@@ -245,6 +248,12 @@ for epochId, idx, batch in batch_iter(dataloader):
+     past_dialog_hidden = None
+     cur_dialog_hidden = None
+ 
++    if params['trainMode'] == 'rl-full-QAf':
++        candidate_indices = [np.arange(n_batch) for _ in range(n_batch)]
++        previous_distances = pairwise_distances(
++            initialGuess.detach().cpu().numpy(), image.detach().cpu().numpy()
++        )
++
+     mean_reward_batch = 0
+     # calculate the mean reward value for this batch. This will be used to update baseline.
+     for round in range(numRounds):
+@@ -375,6 +384,28 @@ for epochId, idx, batch in batch_iter(dataloader):
+             reward = reward.mean(1).detach()
+ 
+             reward = reward * params["rewardCoeff"]
++
++            distances = pairwise_distances(
++                predFeatures.detach().cpu().numpy(), image.detach().cpu().numpy()
++            )
++            improved = distances < previous_distances
++            binary_rewards = []
++            ranks = []
++            for batch_index in range(n_batch):
++                candidates = candidate_indices[batch_index]
++                half = max(1, math.ceil(len(candidates) / 2))
++                improved_count = np.count_nonzero(improved[batch_index, candidates])
++                larger_group = max(improved_count, len(candidates) - improved_count)
++                split_reward = 1 - abs(larger_group - half) / half
++                binary_rewards.append(0 if len(candidates) == 1 else split_reward)
++                rank = int(np.where(np.argsort(distances[batch_index]) == batch_index)[0][0]) + 1
++                ranks.append(rank)
++
++            success_rate = np.mean(np.asarray(ranks) == 1)
++            split_rewards = torch.as_tensor(
++                binary_rewards, dtype=reward.dtype, device=reward.device
++            )
++            reward = reward + split_rewards * 0.01 + success_rate * 0.05
+             cum_reward = cum_reward + reward.data
+ 
+ 
+@@ -426,7 +457,19 @@ for epochId, idx, batch in batch_iter(dataloader):
+                 if params['use_new_rwd']:
+                     prevGuess = guesser.predictImage()
+                 else:
+-                    prevGues = qBot.predictImage()
++                    prevGuess = qBot.predictImage()
++
++                candidate_features = predFeatures if round < rlRound else prevGuess
++                candidate_distances = pairwise_distances(
++                    candidate_features.detach().cpu().numpy(), image.detach().cpu().numpy()
++                )
++                improved = candidate_distances < previous_distances
++                for batch_index in range(n_batch):
++                    matching = improved[batch_index] == improved[batch_index, batch_index]
++                    candidate_indices[batch_index] = np.intersect1d(
++                        np.flatnonzero(matching), candidate_indices[batch_index]
++                    )
++                previous_distances = candidate_distances
+ 
+ 
+ 
